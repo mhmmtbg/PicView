@@ -86,7 +86,8 @@ fun StickersPanel(vm: EditorVm) { var c by remember { mutableIntStateOf(0) }; va
 fun SelPanel(vm: EditorVm) { val on = vm.doc.sel; val u = (vm.doc.w + vm.doc.h) / 2000f; var r by remember { mutableFloatStateOf((8 * u).coerceAtLeast(2f)) }; PanelHead("Seçimi düzenle", null, { vm.show(null) })
     if (!on) T("Önce bir seçim yapın.", Modifier.padding(14.dp, 4.dp), color = C.sub)
     Sl("Miktar", r, 1f, 300f, 8f, curve = 2f, unit = " px") { r = it }
-    FlowRow(Modifier.padding(12.dp, 4.dp, 12.dp, 14.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { fun g(n: String, c: String) = n to c; listOf(g("Tüy yumuşat", "sel type=feather r=$r"), g("Genişlet", "sel type=grow r=$r"), g("Daralt", "sel type=grow r=-$r"), g("Pürüzsüzleştir", "sel type=smooth r=$r"), g("Kenar bandı", "sel type=border r=$r"), g("Kenarı iyileştir (saç)", "sel type=refine r=$r")).forEach { (n, c) -> Chip(n, false) { if (on) vm.run(c, text = n) } } }
+    FlowRow(Modifier.padding(12.dp, 4.dp, 12.dp, 14.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) { fun g(n: String, c: String) = n to c
+listOf(g("Tüy yumuşat", "sel type=feather r=$r"), g("Genişlet", "sel type=grow r=$r"), g("Daralt", "sel type=grow r=-$r"), g("Pürüzsüzleştir", "sel type=smooth r=$r"), g("Kenar bandı", "sel type=border r=$r"), g("Kenarı iyileştir (saç)", "sel type=refine r=$r")).forEach { (n, c) -> Chip(n, false) { if (on) vm.run(c, text = n) } } }
     HRow(Modifier.padding(bottom = 14.dp)) { Chip("Ten rengi", false) { vm.run("sel type=skin op=${vm.selOp}") }; Chip("Gölgeler", false) { vm.run("sel type=tone range=0 op=${vm.selOp}") }; Chip("Orta tonlar", false) { vm.run("sel type=tone range=1 op=${vm.selOp}") }; Chip("Vurgular", false) { vm.run("sel type=tone range=2 op=${vm.selOp}") }; Chip("Ön rengi ara", false) { vm.run("sel type=range color=${vm.fg} tol=${vm.tol * 1.6f} op=${vm.selOp}") } } }
 
 @Composable

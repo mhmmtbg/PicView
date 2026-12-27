@@ -112,7 +112,8 @@ class CanvasView(c: Context, private val vm: EditorVm) : View(c) {
     fun setAspect(a: Float?) { vm.cropAspect = a; if (a != null) { val w = min(docW.toFloat(), docH * a); val h = w / a; crop = RectF((docW - w) / 2, (docH - h) / 2, (docW + w) / 2, (docH + h) / 2) }; invalidate() }
     fun applyCrop() { if (vm.tool == Tool.PCROP) { val q = pcrop ?: return; vm.run("pcrop q=" + q.joinToString(","), text = "Kırpılıyor") { fit() }; pcrop = null } else { val r = cropRect(); val a = vm.cropAngle; vm.run("crop x=${r.left.roundToInt()} y=${r.top.roundToInt()} w=${r.width().roundToInt()} h=${r.height().roundToInt()} angle=$a", text = "Kırpılıyor") { crop = null; vm.cropAngle = 0f; fit() } } }
     private fun cropQuad(): FloatArray { val r = cropRect(); val q = floatArrayOf(r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.bottom); rot(q, r.centerX(), r.centerY(), Math.toRadians(vm.cropAngle.toDouble()).toFloat()); return q }
-    private fun drawCrop(c: Canvas) { val s = map(cropQuad()); val p = path(s); c.save(); c.clipOutPath(p); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shade); c.restore(); val th = Paint(line).apply { alpha = 110; strokeWidth = d }; for (k in 1..2) { val t = k / 3f; fun L(a: Int, b: Int) = PointF(s[a * 2] + (s[b * 2] - s[a * 2]) * t, s[a * 2 + 1] + (s[b * 2 + 1] - s[a * 2 + 1]) * t); val a = L(0, 1); val b = L(3, 2); c.drawLine(a.x, a.y, b.x, b.y, th); val e = L(0, 3); val f = L(1, 2); c.drawLine(e.x, e.y, f.x, f.y, th) }; poly(c, s, line, dark, true); for (i in 0..3) { knob(c, s[i * 2], s[i * 2 + 1], 8f); val j = (i + 1) % 4; knob(c, (s[i * 2] + s[j * 2]) / 2, (s[i * 2 + 1] + s[j * 2 + 1]) / 2, 5f) } }
+    private fun drawCrop(c: Canvas) { val s = map(cropQuad()); val p = path(s); c.save(); c.clipOutPath(p); c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), shade); c.restore(); val th = Paint(line).apply { alpha = 110; strokeWidth = d }; for (k in 1..2) { val t = k / 3f; fun L(a: Int, b: Int) = PointF(s[a * 2] + (s[b * 2] - s[a * 2]) * t, s[a * 2 + 1] + (s[b * 2 + 1] - s[a * 2 + 1]) * t)
+val a = L(0, 1); val b = L(3, 2); c.drawLine(a.x, a.y, b.x, b.y, th); val e = L(0, 3); val f = L(1, 2); c.drawLine(e.x, e.y, f.x, f.y, th) }; poly(c, s, line, dark, true); for (i in 0..3) { knob(c, s[i * 2], s[i * 2 + 1], 8f); val j = (i + 1) % 4; knob(c, (s[i * 2] + s[j * 2]) / 2, (s[i * 2 + 1] + s[j * 2 + 1]) / 2, 5f) } }
     private fun dragCrop(x: Float, y: Float) {
         val o = crop0 ?: return; val p = toDoc(x, y); val s = toDoc(sx0, sy0); val a = -Math.toRadians(vm.cropAngle.toDouble()); val X = p.x - s.x; val Y = p.y - s.y; val dx = (X * cos(a) - Y * sin(a)).toFloat(); val dy = (X * sin(a) + Y * cos(a)).toFloat(); val r = RectF(o); val mn = 8f
         if (handle == 30) r.offset(X, Y) else { val L = handle == 0 || handle == 3 || handle == 13; val R = handle == 1 || handle == 2 || handle == 11; val T = handle == 0 || handle == 1 || handle == 10; val B = handle == 2 || handle == 3 || handle == 12
@@ -131,7 +132,8 @@ class CanvasView(c: Context, private val vm: EditorVm) : View(c) {
     fun polyDone() { if (pts.size >= 6) selLasso(); pts.clear(); invalidate() }
     private fun selLasso() = vm.run("sel type=lasso op=${vm.selOp} feather=${vm.selFeather} p=" + pts.joinToString(",") { "%.1f".format(java.util.Locale.ROOT, it) })
 
-    private fun add(e: MotionEvent, i: Int) { fun pr(p: Float) = if (e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS) p.coerceIn(.05f, 1f) else 1f; for (h in 0 until e.historySize) { val q = toDoc(e.getHistoricalX(i, h), e.getHistoricalY(i, h)); buf.add(q.x); buf.add(q.y); buf.add(pr(e.getHistoricalPressure(i, h))) }; val q = toDoc(e.getX(i), e.getY(i)); buf.add(q.x); buf.add(q.y); buf.add(pr(e.getPressure(i))) }
+    private fun add(e: MotionEvent, i: Int) { fun pr(p: Float) = if (e.getToolType(i) == MotionEvent.TOOL_TYPE_STYLUS) p.coerceIn(.05f, 1f) else 1f
+for (h in 0 until e.historySize) { val q = toDoc(e.getHistoricalX(i, h), e.getHistoricalY(i, h)); buf.add(q.x); buf.add(q.y); buf.add(pr(e.getHistoricalPressure(i, h))) }; val q = toDoc(e.getX(i), e.getY(i)); buf.add(q.x); buf.add(q.y); buf.add(pr(e.getPressure(i))) }
     private fun flush() { if (buf.isEmpty()) return; val a = buf.toFloatArray(); buf.clear(); vm.strokeAdd(a, a.size / 3) }
     private fun startStroke(): Boolean {
         val t = vm.tool; if (t == Tool.CLONE || t == Tool.HEAL) { val s = srcPt; if (s == null) { vm.toast = "Önce kaynağı seçin: kopyalanacak yere uzun basın."; return false }; if (cloneOff == null) { val p = toDoc(sx0, sy0); cloneOff = PointF(p.x - s.x, p.y - s.y) } }
@@ -191,7 +193,8 @@ class CanvasView(c: Context, private val vm: EditorVm) : View(c) {
             else -> invalidate()
         }
     }
-    private var lastHx = 0f; private var lastHy = 0f; private var mvOn = false; private fun hx() = if (lastHx == 0f) sx0 else lastHx; private fun hy() = if (lastHy == 0f) sy0 else lastHy
+    private var lastHx = 0f; private var lastHy = 0f; private var mvOn = false; private fun hx() = if (lastHx == 0f) sx0 else lastHx
+private fun hy() = if (lastHy == 0f) sy0 else lastHy
     private var lqOn = false; private var lx = 0f; private var ly = 0f; private val lqTick = object : Runnable { override fun run() { if (lqOn && down) { lqSend(lx, ly, 0f, 0f); postDelayed(this, 24) } } }
     private fun lqSend(x: Float, y: Float, dx: Float, dy: Float) = vm.fast("lq t=${vm.lqMode} x=$x y=$y dx=$dx dy=$dy size=${vm.lqSize} st=${vm.lqStr / 100}")
     private fun cancelOne(e: MotionEvent) { pend?.let(::removeCallbacks); if (strokeOn) endStroke(e.eventTime - tDown < 300); buf.clear(); if (mvOn) { mvOn = false; vm.run("state") }; lqOn = false; lastHx = 0f; lastHy = 0f; if (vm.tool != Tool.S_POLY) pts.clear() }
