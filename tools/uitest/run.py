@@ -30,6 +30,8 @@ def tap(t, w=1.2, scroll=None, exact=True):
     sh(f'input tap {p[0]} {p[1]}'); time.sleep(w); return True
 def sw(a, b, c, d, ms=500, w=1): sh(f'input swipe {a} {b} {c} {d} {ms}'); time.sleep(w)
 def rail(t, w=1.2): return tap(t, w, RY)
+def mid(a, b, c, d, name):
+    q = subprocess.Popen(['adb', 'shell', f'input swipe {a} {b} {c} {d} 6000']); time.sleep(3.2); shot(name); q.wait(); time.sleep(1.5); shot(name + '_son')
 def alive(why):
     if not sh(f'pidof {PKG}').strip(): fails.append('ÇÖKTÜ: ' + why); print('CRASH', why); sh(f'am start -n {PKG}/.MainActivity'); time.sleep(4)
 def canvas():
@@ -61,6 +63,9 @@ p = [z for z in nodes() if z[0] == 'Kontur'];
 if p: b2 = p[-1][2]; sh(f'input tap {b2[0] + 40} {(b2[1] + b2[3]) // 2}'); time.sleep(1.5)
 shot('stil'); alive('stil'); tap('Uygula', 1.5); shot('katmanlar_yazi'); tap('Uygula')
 rail('Dönüştür', 2); shot('donustur'); b = canvas(); sw(cx, (b[1] + b[3]) // 2, cx + 120, (b[1] + b[3]) // 2 - 200, 600); shot('donustur_tasi'); tap('Uygula', 2); alive('dönüştür')
+rail('Taşı', 1.5); b = canvas(); p0 = (b[1] + b[3]) // 2; mid(cx, p0, cx - 300, p0 + 330, 'tasirken'); alive('taşı'); tap('Geri al', 2); shot('tasi_geri')
+rail('Dönüştür', 2); b = canvas(); mid(cx + 120, (b[1] + b[3]) // 2 - 200, cx - 150, (b[1] + b[3]) // 2 + 250, 'donusturken'); tap('Eğ (ızgara)', 3); shot('egme_izgara'); tap('Bayrak', 1.5); shot('egme_bayrak'); tap('Uygula', 3); shot('egme_bitti'); alive('eğme'); tap('Geri al', 2)
+rail('Seç'); tap('Kalem', 1.5, find('Hızlı seçim')[1] if find('Hızlı seçim') else None); b = canvas(); yy = (b[1] + b[3]) // 2; sh(f'input tap {cx - 200} {yy + 150}'); time.sleep(.5); sw(cx, yy - 200, cx + 150, yy - 200, 400); sh(f'input tap {cx + 250} {yy + 150}'); time.sleep(.5); sh(f'input tap {cx - 200} {yy + 150}'); time.sleep(1); shot('kalem'); tap('Seçime çevir', 2); shot('kalem_secim'); alive('kalem'); tap('Seçimi kaldır', 1.5)
 rail('Çıkartma', 2); shot('cikartma'); tap('Şekiller', 1.5); shot('sekiller'); tap('Yıldız', 2.5); shot('sekil'); alive('şekil'); tap('Uygula'); 
 rail('Kırp', 1.5); tap('4:5'); shot('kirp'); tap('Uygula', 3); shot('kirpildi'); alive('kırp')
 tap('Katmanlar', 1.5); p = find('foto'); 

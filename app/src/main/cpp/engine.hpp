@@ -291,6 +291,49 @@ public:
     void trEnd(bool ok) { if (!tr.on) return; Tr t = tr; tr = Tr(); if (!ok) { undo(); re.clear(); return; } Layer& e = ed(t.id); Mat D = mul(e.M, inv(t.M0)); if (e.hasMask && e.maskLink) warpMask(e, D, docR().grow(64)); if (t.wasPx) rasterize(t.id); fxDirty(ed(t.id)); dirtyAll(); }
 
     void drop1() { if (!un.empty()) { s = un.back(); un.pop_back(); dirtyAll(); } }
+    // ---- sürükleme parçaları ----
+    // Taşınan katman, altındakiler ve üstündekiler ayrı görüntüler olarak verilir; arayüz bunları GPU'da
+    // birleştirip parmağa gecikmesiz bağlar. Birebir ayrıştırılamayan durumlarda boş döner.
+    struct Spr { bool on = false; int id = 0, L = 0, ovL = 0; Rect r, ov; Img img, over, mask; } spr; std::shared_ptr<State> sprS; std::vector<int> sprAbove;
+    void order(int parent, std::vector<int>& o) const { for (auto& l : s.L) if (l->parent == parent) { o.push_back(l->id); if (l->kind == K_GROUP) order(l->id, o); } }
+    /** hide'daki katmanları gizleyip fn çalıştırır; önbellek ve belge değişmez. */
+    template <class F> void withHidden(const std::unordered_set<int>& hide, int bare, F fn) {
+        State keep = s; std::unordered_map<int64_t, std::shared_ptr<Buf>> kc[MAXL]; for (int i = 0; i < MAXL; i++) kc[i].swap(cache[i]);
+        for (auto& p : s.L) if (hide.count(p->id) || p->id == bare) { p = std::make_shared<Layer>(*p); if (p->id == bare) p->hasMask = false; else p->vis = false; }
+        fn(); s = keep; for (int i = 0; i < MAXL; i++) kc[i].swap(cache[i]);
+    }
+    std::string sprMake(int id, Rect vis) {
+        spr = Spr(); LP l = find(id); if (!l || pvw.on || cmpS || l->lock || !l->vis || l->clip || l->blend == B_DISSOLVE) return "err"; if (l->kind == K_ADJ) return "err";
+        if (l->kind == K_GROUP) { if (l->blend == B_PASS) for (int i : subtree(id)) if (find(i)->kind == K_ADJ) return "err"; }
+        for (LP p = find(l->parent); p; p = find(p->parent)) if (p->clip || p->hasMask || !p->vis || !p->fx.empty() || (p->blend != B_PASS && p->blend != 0)) return "err";
+        bool past = false; for (auto& q : s.L) { if (q->parent != l->parent) continue; if (q->id == id) { past = true; continue; } if (past) { if (q->clip) return "err"; break; } }
+        auto sub = subtree(id); std::unordered_set<int> me(sub.begin(), sub.end()); std::vector<int> od; order(0, od); std::unordered_set<int> hUnder = me, hMe, hOver = me; bool seen = false, any = false;
+        for (int i : od) { LP q = find(i); if (me.count(i)) { seen = true; continue; } if (q->kind == K_GROUP) continue; bool adj = q->kind == K_ADJ && !q->clip; if (!seen) { hMe.insert(i); hOver.insert(i); continue; } if (adj) { if (q->hasMask && q->maskOn && q->vis) return "err"; } else { hUnder.insert(i); hMe.insert(i); if (q->vis && q->op > 0) { any = true; if (q->blend != 0 && !q->clip) return "err"; for (LP g = find(q->parent); g; g = find(g->parent)) if (g->blend != B_PASS && g->blend != 0) return "err"; } } }
+        Rect b; for (int i : sub) { LP q = find(i); b = b.uni(q->bounds().grow(fxMargin(*q))); } if (b.empty()) return "err"; vis = vis.inter(docR()); if (vis.empty()) return "err";
+        int L = viewL; while (L < MAXL - 1 && (double)(b.w >> L) * (b.h >> L) > 5e6) L++; bool fixedMask = l->hasMask && l->maskOn && !l->maskLink; Rect r = {b.x >> L, b.y >> L, (b.w >> L) + 2, (b.h >> L) + 2};
+        int bl = l->blend; float op = l->op; withHidden(hMe, fixedMask ? id : -1, [&] { Layer& e = ed(id); e.blend = e.kind == K_GROUP && bl == B_PASS ? (int)B_PASS : 0; e.op = op; spr.img = flat(L, r); });
+        spr.ovL = viewL; spr.ov = {vis.x >> viewL, vis.y >> viewL, (vis.w >> viewL) + 2, (vis.h >> viewL) + 2}; spr.ov = spr.ov.inter({0, 0, lw(s.w, viewL), lw(s.h, viewL)}); while ((double)spr.ov.w * spr.ov.h > 6e6 && spr.ovL < MAXL - 1) { spr.ovL++; spr.ov = Rect{vis.x >> spr.ovL, vis.y >> spr.ovL, (vis.w >> spr.ovL) + 2, (vis.h >> spr.ovL) + 2}.inter({0, 0, lw(s.w, spr.ovL), lw(s.h, spr.ovL)}); }
+        if (any) withHidden(hOver, -1, [&] { spr.over = flat(spr.ovL, spr.ov); });
+        if (fixedMask) { Layer& e = *l; e.mask.ensure(spr.ovL, {spr.ov.x - (e.mx >> spr.ovL) - 1, spr.ov.y - (e.my >> spr.ovL) - 1, spr.ov.w + 2, spr.ov.h + 2}); std::vector<u8> t((size_t)spr.ov.w * spr.ov.h); readMask(e, spr.ovL, spr.ov, t.data()); spr.mask = Img(spr.ov.w, spr.ov.h); for (size_t i = 0; i < t.size(); i++) { spr.mask.d[i * 4] = spr.mask.d[i * 4 + 1] = spr.mask.d[i * 4 + 2] = 255; spr.mask.d[i * 4 + 3] = t[i]; } }
+        spr.on = true; spr.id = id; spr.L = L; spr.r = r; sprAbove.assign(hUnder.begin(), hUnder.end());
+        char q[200]; snprintf(q, 200, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", L, r.x, r.y, r.w, r.h, spr.ovL, spr.ov.x, spr.ov.y, spr.ov.w, spr.ov.h, any ? 1 : 0, fixedMask ? 1 : 0, bl == B_PASS ? 0 : bl); return q;
+    }
+    void sprUnder(u8* out, int w, int h, int stride, const float* m, uint32_t bg) { withHidden(std::unordered_set<int>(sprAbove.begin(), sprAbove.end()), -1, [&] { view(out, w, h, stride, m, bg, 0, 3); }); }
+
+    // ---- eğme ızgarası ----
+    /** 4x4 nokta yüzeyin üzerindedir (kübik ara değer). p: 16 nokta, satır satır. */
+    static void warpPt(const std::vector<float>& p, float u, float v, float& X, float& Y) { auto B = [](float t, float* w) { float a = t * 3; w[0] = -(a - 1) * (a - 2) * (a - 3) / 6; w[1] = a * (a - 2) * (a - 3) / 2; w[2] = -a * (a - 1) * (a - 3) / 2; w[3] = a * (a - 1) * (a - 2) / 6; }; float a[4], b[4]; B(u, a); B(v, b); X = Y = 0; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { X += p[(j * 4 + i) * 2] * a[i] * b[j]; Y += p[(j * 4 + i) * 2 + 1] * a[i] * b[j]; } }
+    bool warp(int id, const std::vector<float>& p) {
+        LP l = find(id); if (!l || l->lock || p.size() < 32 || (l->kind != K_PIXEL && l->kind != K_SMART)) return false; Rect b = l->bounds(); if (b.empty()) return false; push("Eğ"); l = nullptr; Layer& e = ed(id); bool mk = e.hasMask && e.maskLink; Rect g = b.grow(2); Smart S(layerImg(e, 0, g, mk)); const int N = 48; std::vector<float> P((N + 1) * (N + 1) * 2);
+        float x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { float u = (g.x + g.w * (float)i / N - b.x) / b.w, v = (g.y + g.h * (float)j / N - b.y) / b.h; float* q = &P[(j * (N + 1) + i) * 2]; warpPt(p, u, v, q[0], q[1]); x0 = std::min(x0, q[0]); x1 = std::max(x1, q[0]); y0 = std::min(y0, q[1]); y1 = std::max(y1, q[1]); }
+        Rect r = Rect{(int)floorf(x0), (int)floorf(y0), (int)(x1 - x0) + 2, (int)(y1 - y0) + 2}.inter(docR().grow(std::max(s.w, s.h) / 2)); if (r.empty()) { drop1(); return false; } Img o(r.w, r.h);
+        parRows(r.h, [&](int ya, int yb) { for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { int c[4] = {j * (N + 1) + i, j * (N + 1) + i + 1, (j + 1) * (N + 1) + i + 1, (j + 1) * (N + 1) + i}; float U[4] = {(float)i, i + 1.f, i + 1.f, (float)i}, V[4] = {(float)j, (float)j, j + 1.f, j + 1.f};
+            for (int t = 0; t < 2; t++) { int k[3] = {0, t ? 2 : 1, t ? 3 : 2}; float X[3], Y[3]; for (int z = 0; z < 3; z++) { X[z] = P[c[k[z]] * 2] - r.x; Y[z] = P[c[k[z]] * 2 + 1] - r.y; } int a0 = std::max(ya, (int)floorf(std::min(Y[0], std::min(Y[1], Y[2])))), a1 = std::min(yb - 1, (int)ceilf(std::max(Y[0], std::max(Y[1], Y[2])))); if (a0 > a1) continue; int b0 = std::max(0, (int)floorf(std::min(X[0], std::min(X[1], X[2])))), b1 = std::min(r.w - 1, (int)ceilf(std::max(X[0], std::max(X[1], X[2]))));
+                float d = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (fabsf(d) < 1e-6f) continue; float cell = (float)g.w * g.h / (N * N) / 2, sc = sqrtf(cell / (fabsf(d) / 2 + 1e-3f)); int ml = clampv((int)floorf(log2f(std::max(1.f, sc)) + .35f), 0, (int)S.lv.size() - 1); const Img& I = S.lv[ml]; float kk = 1.f / (1 << ml);
+                for (int y = a0; y <= a1; y++) for (int x = b0; x <= b1; x++) { float px = x + .5f, py = y + .5f, w1 = ((px - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (py - Y[0])) / d, w2 = ((X[1] - X[0]) * (py - Y[0]) - (px - X[0]) * (Y[1] - Y[0])) / d, w0 = 1 - w1 - w2; if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue; float u = (U[k[0]] * w0 + U[k[1]] * w1 + U[k[2]] * w2) / N * g.w, v = (V[k[0]] * w0 + V[k[1]] * w1 + V[k[2]] * w2) / N * g.h, f[4]; bilin(I, u * kk - .5f, v * kk - .5f, f); u8* q = o.at(x, y); for (int z = 0; z < 4; z++) q[z] = c8(f[z]); } } } }, 64);
+        e.kind = K_PIXEL; e.src = nullptr; e.meta.clear(); e.px.clear(); e.ox = e.oy = 0; e.px.write(r, o.d.data()); if (mk) { e.hasMask = false; e.mask.clear(); } fxDirty(e); dirtyAll(); return true;
+    }
+
     std::string exec(const std::string& line);  // commands.cpp
     bool save(const std::string& path); bool load(const std::string& path);
     int psdSave(const std::string& path); bool psdLoad(const std::string& path, std::string& note);

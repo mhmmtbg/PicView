@@ -65,5 +65,16 @@ from psd_tools import PSDImage; p=PSDImage.open(T+'/a.psd'); print([(l.name,l.ki
 e2=E(); print(e2.x(f'psdload path={T}/a.psd')); eq(e2.flat(),f,2); print('PSD gidis-donus ok'); shot(e2,'PSD')
 # görünüm
 e=new(); v=e.view(500,700,[.7,.2,-.2,.7,120,60]); G.append(np.vstack([np.zeros((16,300,3),np.uint8),cv2.resize(v[...,:3],(300,300))])); e.x('sel type=ellipse x=100 y=60 w=300 h=300'); v=e.view(500,500,[1,0,0,1,0,0]); G.append(np.vstack([np.zeros((16,300,3),np.uint8),cv2.resize(v[...,:3],(300,300))])); v=e.view(500,500,[8,0,0,8,-1600,-800],1); G.append(np.vstack([np.zeros((16,300,3),np.uint8),cv2.resize(v[...,:3],(300,300))]))
+# sürükleme parçaları: alt + taşınan + üst, motorun kendi sonucuyla aynı olmalı
+def over(b,i,x,y):
+    h,w=i.shape[:2]; H,W=b.shape[:2]; X0,Y0,X1,Y1=max(0,x),max(0,y),min(W,x+w),min(H,y+h); s=i[Y0-y:Y1-y,X0-x:X1-x].astype(np.float32); a=s[...,3:]/255; b[Y0:Y1,X0:X1]=s[...,:3]*a+b[Y0:Y1,X0:X1]*(1-a)
+e=new(); e.stash(C[100:300,200:400]); e.x('place name=k scale=1'); sid=st(e)['active']; e.x('set fx='+enc('fx shadow=1 stroke=1')); e.x('add'); e.x('sel type=ellipse x=300 y=300 w=150 h=150'); e.x('fill color=#22cc66 op=100'); e.x('sel type=none'); e.x('adjadd cmd='+enc('curves rgb=0,20,128,150,255,240')); I=[1,0,0,1,0,0]; e.view(512,512,I); f0=e.flat()
+q=e.x(f'spr id={sid} vx=0 vy=0 vw=512 vh=512'); L,x,y,w,h,ol,ox,oy,ow,oh,any_,fm,bl=map(int,q.split(',')); assert L==0 and any_==1; u=np.zeros((512,512,4),np.uint8); m6=(ctypes.c_float*6)(*I); e.l.pv_under(e.h,u.ctypes.data_as(ctypes.c_void_p),512,512,m6); sp=np.zeros((h,w,4),np.uint8); e.l.pv_sprite(e.h,sp.ctypes.data_as(ctypes.c_void_p),0); ov=np.zeros((oh,ow,4),np.uint8); e.l.pv_sprite(e.h,ov.ctypes.data_as(ctypes.c_void_p),1)
+eq(e.flat(),f0); r=u[...,:3].astype(np.float32); over(r,sp,x+40,y-30); over(r,ov,ox,oy); e.x(f'move id={sid} dx=40 dy=-30'); t=e.flat()[...,:3].astype(np.float32); d=np.abs(r-t); print('surukleme farki ort',round(float(d.mean()),3),'buyuk',round(float((d>12).mean()),5)); assert d.mean()<.6 and (d>12).mean()<.004
+e=new(); e.x('add'); e.x('fill color=#ffffff'); e.x('set blend=1'); assert e.x('spr vx=0 vy=0 vw=512 vh=512',False)=='err'
+# eğme: kimlik ızgarası görüntüyü değiştirmez
+e=new(); f=e.flat(); g=lambda fn: ','.join(f'{a:.2f},{b:.2f}' for j in range(4) for i in range(4) for a,b in [fn(i*512/3,j*512/3)]); e.x('warp p='+g(lambda a,b:(a,b))); d=np.abs(e.flat().astype(int)-f).mean(); print('kimlik egme',round(float(d),3)); assert d<.5
+e.x('warp p='+g(lambda a,b:(a+30*np.sin(b/80),b*.8+50+40*np.sin(a/110)))); shot(e,'egme')
+e=new(); e.x('adjadd cmd=invert'); assert e.x('pixel')=='1'
 while len(G)%7: G.append(G[0]*0)
 cv2.imwrite('/tmp/s.jpg',np.vstack([np.hstack(G[i:i+7]) for i in range(0,len(G),7)])[...,::-1]); print('TAMAM',len(G))

@@ -21,6 +21,8 @@ class Prefs(c: Context) {
     var light get() = p.getBoolean("light", false); set(v) = p.edit().putBoolean("light", v).apply()
     /** Fotoğraf açılırken uzun kenar sınırı */
     var maxSide get() = p.getInt("maxSide", 4096); set(v) = p.edit().putInt("maxSide", v).apply()
+    /** Saklanan fırçalar: her satır ad|değerler */
+    var brushes get() = p.getString("brushes", "")!!; set(v) = p.edit().putString("brushes", v).apply()
     var colors get() = p.getString("colors", "")!!; set(v) = p.edit().putString("colors", v).apply()
 }
 

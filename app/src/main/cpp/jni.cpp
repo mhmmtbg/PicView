@@ -31,5 +31,8 @@ F(jboolean, thumb)(JNIEnv* e, jobject, jlong h, jobject bm, jint id, jint mode) 
     else if (p->kind == K_GROUP || p->kind == K_ADJ) return false; else im = layerImg(*p, L, q, false);
     float s = k / (1 << L); int ox = (int)((W - q.w / s) / 2), oy = (int)((H - q.h / s) / 2); Img o(W, H); for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float X = (x - ox + .5f) * s - .5f, Y = (y - oy + .5f) * s - .5f, c[4]; if (X < -.5f || Y < -.5f || X > q.w - .5f || Y > q.h - .5f) continue; bilin(im, X, Y, c, true); u8* d = o.at(x, y); for (int i = 0; i < 4; i++) d[i] = c8(c[i]); } toBitmap(o, l); return true;
 }
+/** Sürükleme görüntüleri: 0 taşınan, 1 üsttekiler, 2 sabit maske */
+F(jboolean, sprite)(JNIEnv* e, jobject, jlong h, jobject bm, jint which) { Lock l(e, bm); auto& s = E(h)->spr; if (!l.p || !s.on) return false; toBitmap(which == 0 ? s.img : which == 1 ? s.over : s.mask, l); return true; }
+F(jboolean, under)(JNIEnv* e, jobject, jlong h, jobject bm, jfloatArray m, jint bg) { Lock l(e, bm); if (!l.p || !E(h)->spr.on) return false; float f[6]; e->GetFloatArrayRegion(m, 0, 6, f); try { E(h)->sprUnder(l.p, l.i.width, l.i.height, l.i.stride, f, (uint32_t)bg); } catch (const std::bad_alloc&) { return false; } return true; }
 F(jintArray, size)(JNIEnv* e, jobject, jlong h) { jint v[2] = {E(h)->s.w, E(h)->s.h}; jintArray a = e->NewIntArray(2); e->SetIntArrayRegion(a, 0, 2, v); return a; }
 }

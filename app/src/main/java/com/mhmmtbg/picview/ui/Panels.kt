@@ -132,9 +132,9 @@ fun GradRow(cur: String, set: (String) -> Unit) = HRow(Modifier.padding(vertical
 
 @Composable
 fun FilterEditPanel(vm: EditorVm, p: Panel.FilterEdit) {
-    val v = vm.fvals; LaunchedEffect(v) { vm.live("f", "fprev cmd=" + enc(p.spec.cmd(v))) }
+    val v = vm.fvals; LaunchedEffect(v) { if (!vm.editMask) vm.live("f", "fprev cmd=" + enc(p.spec.cmd(v))) }
     PanelHead(p.spec.name, { vm.run("fcancel"); vm.show(Panel.Filters) }, { vm.applyFilter(p.spec, p.spec.cmd(v)) })
-    Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) { if (p.spec.hint.isNotEmpty()) T(p.spec.hint, Modifier.padding(14.dp, 2.dp), 13, C.sub); ParamList(p.spec.ps, v, vm) { k, x -> vm.fvals = vm.fvals + (k to x) } }
+    Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) { if (vm.editMask) T("Maskeye uygulanacak; sonucu onaydan sonra görürsünüz.", Modifier.padding(14.dp, 2.dp), 13, C.sub); if (p.spec.hint.isNotEmpty()) T(p.spec.hint, Modifier.padding(14.dp, 2.dp), 13, C.sub); ParamList(p.spec.ps, v, vm) { k, x -> vm.fvals = vm.fvals + (k to x) } }
 }
 
 private class StyleDef(val key: String, val name: String, val ps: List<P>)
@@ -162,8 +162,8 @@ fun TextPanel(vm: EditorVm, p: Panel.TextP) {
     val l = vm.doc.get(p.id) ?: return; var s by remember(p.id) { mutableStateOf(TextSpec.of(l.meta)) }; var tab by remember { mutableIntStateOf(0) }; val fm = LocalFocusManager.current
     fun up(n: TextSpec) { val o = s; s = n; vm.setText(p.id, n, o) }
     val pick = rememberPicker("*/*") { u -> val n = com.mhmmtbg.picview.data.Img.name(vm.getApplication(), u) ?: "yazi.ttf"; val f = java.io.File(vm.store.fonts, n.replace(" ", "_")); if (n.endsWith(".ttf", true) || n.endsWith(".otf", true)) { if (com.mhmmtbg.picview.data.Img.copy(vm.getApplication(), u, f)) up(s.copy(font = "@" + f.name)) } else vm.toast = "TTF veya OTF dosyası seçin" }
-    PanelHead("Yazı", null, { fm.clearFocus(); vm.show(null); vm.run("set id=${p.id} name=" + enc(s.text.lineSequence().first().take(24).ifBlank { "Yazı" })) }) { IconBtn(Ico.Transform, "Dönüştür") { fm.clearFocus(); vm.pick(Tool.TRANSFORM) }; IconBtn(Ico.Fx, "Katman stili") { fm.clearFocus(); vm.openStyle(p.id) } }
-    Field(s.text, Modifier.fillMaxWidth().padding(horizontal = 14.dp).heightIn(max = 96.dp), false, "Yazınızı girin") { up(s.copy(text = it)) }; Spacer(Modifier.height(6.dp))
+    PanelHead("Yazı", null, { fm.clearFocus(); vm.show(null); if (s.text.isBlank()) vm.run("del id=${p.id}") else vm.run("set id=${p.id} name=" + enc(s.text.lineSequence().first().take(24).ifBlank { "Yazı" })) }) { IconBtn(Ico.Transform, "Dönüştür") { fm.clearFocus(); vm.pick(Tool.TRANSFORM) }; IconBtn(Ico.Fx, "Katman stili") { fm.clearFocus(); vm.openStyle(p.id) } }
+    var fresh by remember(p.id) { mutableStateOf(s.text == "Yazı") }; Field(if (fresh) "" else s.text, Modifier.fillMaxWidth().padding(horizontal = 14.dp).heightIn(max = 96.dp), false, "Yazınızı girin") { fresh = false; up(s.copy(text = it)) }; Spacer(Modifier.height(6.dp))
     HRow { listOf("Yazı tipi", "Biçim", "Renk", "Kavis", "Zemin").forEachIndexed { i, n -> Chip(n, tab == i) { fm.clearFocus(); tab = i } } }
     Column(Modifier.heightIn(max = 190.dp).padding(vertical = 6.dp)) { when (tab) {
         0 -> { val fs = remember(s.font.startsWith("@")) { vm.render.fonts() }; LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { item { FontCard("+ Ekle", null, false) { pick() } }; items(fs) { f -> val ty = remember(f) { androidx.compose.ui.text.font.FontFamily(vm.render.face(f)) }; FontCard(vm.render.label(f), ty, s.font == f) { up(s.copy(font = f)) } } } }

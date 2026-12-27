@@ -38,6 +38,6 @@ class MainActivity : ComponentActivity() {
         val u = when (i?.action) { Intent.ACTION_VIEW, Intent.ACTION_EDIT -> i.data; Intent.ACTION_SEND -> @Suppress("DEPRECATION") if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableExtra(Intent.EXTRA_STREAM); else -> null } ?: return
         if (vm.project != null) vm.close { vm.openPhoto(u) } else vm.openPhoto(u)
     }
-    override fun onStop() { super.onStop(); if (vm.project != null && vm.busy == null && vm.doc.undo != vm.lastSaved) vm.save() }
+    override fun onStop() { super.onStop(); if (vm.project != null && vm.busy == null && vm.changed) vm.save() }
     override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE) vm.trim() }
 }

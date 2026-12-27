@@ -14,6 +14,8 @@ object Native {
     external fun view(h: Long, bmp: Bitmap, m: FloatArray, bg: Int, phase: Int, overlay: Int): Boolean
     external fun flat(h: Long, bmp: Bitmap): Boolean
     external fun thumb(h: Long, bmp: Bitmap, id: Int, mode: Int): Boolean
+    external fun sprite(h: Long, bmp: Bitmap, which: Int): Boolean
+    external fun under(h: Long, bmp: Bitmap, m: FloatArray, bg: Int): Boolean
     external fun size(h: Long): IntArray
 }
 
@@ -30,6 +32,8 @@ class Eng {
     fun view(b: Bitmap, m: FloatArray, bg: Int, phase: Int, ov: Int) = Native.view(h, b, m, bg, phase, ov)
     fun flat(b: Bitmap) = Native.flat(h, b)
     fun thumb(b: Bitmap, id: Int, mode: Int) = Native.thumb(h, b, id, mode)
+    fun sprite(b: Bitmap, which: Int) = Native.sprite(h, b, which)
+    fun under(b: Bitmap, m: FloatArray, bg: Int) = Native.under(h, b, m, bg)
     fun size(): IntArray = Native.size(h)
     fun close() = Native.destroy(h)
 }

@@ -53,7 +53,14 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     var freeTransform by mutableStateOf(false)
     val thumbs = mutableStateMapOf<Int, Bitmap>(); val maskThumbs = mutableStateMapOf<Int, Bitmap>()
     var recording by mutableStateOf<List<String>?>(null); private set
-    var lastSaved = 0; private set
+    /** Son kayıttan beri değişiklik var mı */
+    @Volatile var changed = false; private set
+    var sizeHint by mutableFloatStateOf(0f); private set
+    fun hint(v: Float) { sizeHint = v; canvas?.invalidate() }
+    var styleClip by mutableStateOf("")
+    private var prevTool: Tool? = null
+    var presets by mutableStateOf(prefs.brushes.lines().mapNotNull { l -> val i = l.lastIndexOf('|'); if (i < 0) null else unpackBrush(l.substring(i + 1))?.let { l.substring(0, i) to it } })
+    fun storePresets(l: List<Pair<String, BrushCfg>>) { presets = l; prefs.brushes = l.joinToString("\n") { it.first.replace("\n", " ") + "|" + it.second.pack() } }
     /** Tuval görünümü; motor çizimini ister. */
     var canvas: CanvasView? = null
 
@@ -67,7 +74,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     /** Komutları sırayla çalıştırır; sonunda durum ve görüntü yenilenir. */
     fun run(vararg c: String, text: String? = null, then: ((String) -> Unit)? = null) {
         val j = text?.let { t -> viewModelScope.launch { delay(220); busy = t } }
-        record(c)
+        record(c); if (c.any { it != "state" }) changed = true
         viewModelScope.launch {
             val r = withContext(disp) { var o = "ok"; for (x in c) { o = eng.x(x); if (o == "err bellek") break }; refresh(); o }
             j?.cancel(); busy = null; if (r == "err bellek") toast = "Bellek yetmedi. Geçmişi temizleyin veya görüntüyü küçültün."; then?.invoke(r); redraw()
@@ -75,9 +82,33 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     }
     fun ask(c: String, then: (String) -> Unit) { viewModelScope.launch { then(withContext(disp) { eng.x(c) }) } }
     /** Kaydırıcılar için: aynı anahtarda yalnızca son komut işlenir. */
-    fun live(key: String, c: String, state: Boolean = false) { if (live.put(key, c) == null) pool.execute { live.remove(key)?.let { eng.x(it); if (state) refresh() } }; redraw() }
+    fun live(key: String, c: String, state: Boolean = false) { changed = true; if (live.put(key, c) == null) pool.execute { live.remove(key)?.let { eng.x(it); if (state) refresh() } }; redraw() }
     private var pts = ArrayList<Float>()
     fun strokeAdd(v: FloatArray, n: Int) { val first: Boolean; synchronized(pts) { first = pts.isEmpty(); for (i in 0 until n * 3) pts.add(v[i]) }; if (first) pool.execute { val a: FloatArray; synchronized(pts) { a = pts.toFloatArray(); pts.clear() }; if (a.isNotEmpty()) eng.stroke(a, a.size / 3) }; redraw() }
+    // ---- gecikmesiz sürükleme ----
+    /** Taşınan katman ile altı/üstü ayrı görüntüler; ekranda GPU birleştirir. h: katmana uygulanacak dönüşüm (belge). */
+    class Spr(val under: Bitmap, val um: android.graphics.Matrix, val img: Bitmap, val im: android.graphics.Matrix, val over: Bitmap?, val om: android.graphics.Matrix, val mask: Bitmap?, val blend: android.graphics.BlendMode?) { val h = android.graphics.Matrix() }
+    private fun blendOf(i: Int): android.graphics.BlendMode? { if (android.os.Build.VERSION.SDK_INT < 29) return null; val b = android.graphics.BlendMode.SRC_OVER; return when (i) { 0 -> b; 2 -> android.graphics.BlendMode.DARKEN; 3 -> android.graphics.BlendMode.MULTIPLY; 4 -> android.graphics.BlendMode.COLOR_BURN; 7 -> android.graphics.BlendMode.LIGHTEN; 8 -> android.graphics.BlendMode.SCREEN; 9 -> android.graphics.BlendMode.COLOR_DODGE; 10 -> android.graphics.BlendMode.PLUS; 12 -> android.graphics.BlendMode.OVERLAY; 13 -> android.graphics.BlendMode.SOFT_LIGHT; 14 -> android.graphics.BlendMode.HARD_LIGHT; 19 -> android.graphics.BlendMode.DIFFERENCE; 20 -> android.graphics.BlendMode.EXCLUSION; 23 -> android.graphics.BlendMode.HUE; 24 -> android.graphics.BlendMode.SATURATION; 25 -> android.graphics.BlendMode.COLOR; 26 -> android.graphics.BlendMode.LUMINOSITY; else -> null } }
+    fun sprite(m: android.graphics.Matrix, w: Int, h: Int, bg: Int, done: (Spr?) -> Unit) { pool.execute {
+        val s = runCatching {
+            val inv = android.graphics.Matrix(); m.invert(inv); val r = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()); inv.mapRect(r)
+            val v = eng.x("spr vx=${r.left.toInt()} vy=${r.top.toInt()} vw=${r.width().toInt() + 2} vh=${r.height().toInt() + 2}").split(",").mapNotNull { it.toIntOrNull() }; if (v.size < 13) return@runCatching null
+            val bm = blendOf(v[12]); if (v[12] != 0 && bm == null) return@runCatching null
+            fun bmp(W: Int, H: Int, k: Int) = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888).also { eng.sprite(it, k) }
+            fun mt(x: Int, y: Int, L: Int) = android.graphics.Matrix().apply { setTranslate(x.toFloat(), y.toFloat()); postScale((1 shl L).toFloat(), (1 shl L).toFloat()) }
+            val f = FloatArray(9); m.getValues(f); val u = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); if (!eng.under(u, floatArrayOf(f[0], f[3], f[1], f[4], f[2], f[5]), bg)) return@runCatching null
+            Spr(u, m, bmp(v[3], v[4], 0), mt(v[1], v[2], v[0]), if (v[10] == 1) bmp(v[8], v[9], 1) else null, mt(v[6], v[7], v[5]), if (v[11] == 1) bmp(v[8], v[9], 2) else null, if (v[12] == 0) null else bm)
+        }.getOrNull(); eng.x("sprfree"); viewModelScope.launch { done(s) } } }
+    /** Komutları işler, net görüntüyü hazırlar, sonra haber verir: sürükleme görüntüsünden kalıcı görüntüye geçişte titreme olmaz. */
+    fun commit(vararg c: String, done: () -> Unit) { changed = true; pool.execute { c.forEach { eng.x(it) }; refresh(); canvas?.renderOn(eng); viewModelScope.launch { done() } } }
+    private var pdx = 0; private var pdy = 0; private val mvLock = Any()
+    fun moveBy(dx: Int, dy: Int) { val first: Boolean; synchronized(mvLock) { first = pdx == 0 && pdy == 0; pdx += dx; pdy += dy }; if (first) pool.execute { val x: Int; val y: Int; synchronized(mvLock) { x = pdx; y = pdy; pdx = 0; pdy = 0 }; if (x != 0 || y != 0) eng.x("move dx=$x dy=$y") }; redraw() }
+
+    /** Etkin katman boyanamıyorsa (ayar, grup) altındaki görüntü katmanına geçer. */
+    private fun pixelBelow(): LayerS? { val l = doc.layers; val i = l.indexOfFirst { it.id == doc.active }; fun ok(x: LayerS) = x.vis && !x.lock && (x.isPixel || x.isSmart && x.meta.isEmpty())
+        return l.take(i + 1).lastOrNull(::ok) ?: l.lastOrNull(::ok) }
+    fun withPixel(then: () -> Unit) { val c = doc.cur; if (c != null && (c.isPixel || c.isSmart)) { then(); return }; val p = pixelBelow(); if (p == null) { toast = "Önce bir görüntü katmanı ekleyin"; return }; toast = "“${p.name}” katmanına geçildi"; run("active id=${p.id}") { then() } }
+
     fun fast(c: String) { pool.execute { eng.x(c) }; redraw() }
 
     private fun loadThumbs(d: DocS) { val m = HashMap<Int, Bitmap>(); val k = HashMap<Int, Bitmap>(); for (l in d.layers) { if (l.kind == 0 || l.kind == 3) { val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888); if (eng.thumb(b, l.id, 0)) m[l.id] = b }; if (l.mask) { val b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888); if (eng.thumb(b, l.id, 1)) k[l.id] = b } }; viewModelScope.launch { thumbs.keys.retainAll(m.keys); thumbs.putAll(m); maskThumbs.keys.retainAll(k.keys); maskThumbs.putAll(k) } }
@@ -85,13 +116,20 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     // ---- araç ve panel ----
     fun pick(t: Tool) {
         if (tool == Tool.LIQUIFY && t != Tool.LIQUIFY) run("lqend ok=0"); if (tool == Tool.TRANSFORM && t != Tool.TRANSFORM) endTransform(true, false)
+        if (t == Tool.PICKER) prevTool = tool.takeIf { it == Tool.BRUSH || it == Tool.BUCKET || it == Tool.GRADIENT }
+        if (tool == Tool.WARP) canvas?.warpOff()
+        if ((t == Tool.TRANSFORM || t == Tool.WARP || t == Tool.LIQUIFY) && (doc.cur?.isAdj == true || doc.cur?.isGroup == true)) { panel = null; withPixel { pick(t) }; return }
         panel = null; val l = doc.cur
+        if (t == Tool.WARP) { if (l?.lock == true) { toast = "Katman kilitli"; return }; tool = t; canvas?.toolChanged(); canvas?.warpStart(); return }
         if (t == Tool.TRANSFORM) { run("tbegin") { q -> if (q.startsWith("err") || q.isEmpty()) { toast = if (l?.lock == true) "Katman kilitli" else "Bu katman dönüştürülemez; bir görüntü, yazı veya şekil katmanı seçin."; tool = Tool.MOVE } else { tool = Tool.TRANSFORM; canvas?.startTransform(q) } }; return }
         if (t == Tool.LIQUIFY) { run("lqbegin") { if (it != "ok") toast = "Sıvılaştırma için bir görüntü katmanı seçin." else tool = t }; return }
         if (t == Tool.CROP) cropAngle = 0f
         tool = t; canvas?.toolChanged()
     }
-    fun show(p: Panel?) { if (tool == Tool.TRANSFORM) endTransform(true); if (tool == Tool.LIQUIFY) { run("lqend ok=0"); tool = Tool.MOVE }; if (p is Panel.FilterEdit) fvals = emptyMap(); panel = p; if (p == Panel.Layers) pool.execute { loadThumbs(doc) } }
+    fun pickerDone() { useColor(fg); prevTool?.let { pick(it) }; prevTool = null }
+    fun show(p: Panel?) { if (tool == Tool.WARP) { canvas?.warpOff(); tool = Tool.MOVE; canvas?.toolChanged() }; if (tool == Tool.TRANSFORM) endTransform(true); if (tool == Tool.LIQUIFY) { run("lqend ok=0"); tool = Tool.MOVE }; if (p is Panel.FilterEdit) fvals = emptyMap(); panel = p; if (p == Panel.Layers) pool.execute { loadThumbs(doc) } }
+    fun warpFrom() { run("state") { pick(Tool.WARP) } }
+    fun warpDone() { tool = Tool.MOVE; canvas?.toolChanged() }
     fun lqOff() { tool = Tool.MOVE; canvas?.toolChanged() }
     fun openStyle(id: Int) { run("snap label=${enc("Katman stili")}", "active id=$id") { panel = Panel.Style(id) } }
     fun colorPick(h: String, set: (String) -> Unit, back: Panel?) { panel = Panel.ColorP(h, set, back) }
@@ -113,13 +151,13 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     fun swapColors() { val t = fg; fg = bgc; bgc = t }
     fun useColor(h: String) { recent = (listOf(h) + recent.filter { it != h }).take(14); prefs.colors = recent.joinToString(",") }
     fun holdCompare(on: Boolean) { if (compare == on) return; compare = on; fast("cmp on=${if (on) 1 else 0}") }
-    fun undo() { if (tool == Tool.TRANSFORM) { endTransform(false); return }; if (tool == Tool.LIQUIFY) return; if (panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("undo") }
-    fun redo() { if (tool == Tool.TRANSFORM || tool == Tool.LIQUIFY || panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("redo") }
+    fun undo() { if (tool == Tool.S_PEN && canvas?.penUndo() == true) return; if (tool == Tool.WARP) { canvas?.warpReset(); return }; if (panel is Panel.TextP || panel is Panel.ShapeP) panel = null; if (tool == Tool.TRANSFORM) { endTransform(false); return }; if (tool == Tool.LIQUIFY) return; if (panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("undo") }
+    fun redo() { if (panel is Panel.TextP || panel is Panel.ShapeP) panel = null; if (tool == Tool.WARP || tool == Tool.TRANSFORM || tool == Tool.LIQUIFY || panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("redo") }
 
     /** Fırça türü araçlar için motor komutu; katman uygun değilse nedenini söyler. */
     fun strokeCmd(t: Tool, dx: Int = 0, dy: Int = 0, eraserTip: Boolean = false): String? {
-        val b = brush(t); val l = doc.cur; val target = if (t == Tool.S_BRUSH) 2 else if (editMask) 1 else 0
-        if (target == 0) { if (l == null) return null; if (l.lock) { toast = "Katman kilitli"; return null }; if (l.isAdj || l.isGroup) { toast = if (l.mask) "Bu katmanda yalnızca maske boyanabilir. Katmanlar'da maskeye dokunun." else "Boyamak için bir görüntü katmanı seçin."; return null }; if (l.isSmart) { toast = "Yazı, şekil ve yerleştirilmiş resimler önce pikselleştirilmeli (Katmanlar > Pikselleştir)."; return null }; if (!l.vis) { toast = "Katman gizli"; return null } }
+        val b = brush(t); var l = doc.cur; val target = if (t == Tool.S_BRUSH) 2 else if (editMask) 1 else 0
+        if (target == 0) { if (l == null || l.isAdj || l.isGroup) { val p = pixelBelow(); if (p != null) { fast("active id=${p.id}"); toast = "“${p.name}” katmanına geçildi"; l = p } }; if (l == null) return null; if (l.isSmart && l.meta.isEmpty() && l.vis && !l.lock) { fast("raster id=${l.id}"); l = l.copy(kind = 0) }; if (l.lock) { toast = "Katman kilitli"; return null }; if (l.isAdj || l.isGroup) { toast = if (l.mask) "Bu katmanda yalnızca maske boyanabilir. Katmanlar'da maskeye dokunun." else "Boyamak için bir görüntü katmanı seçin."; return null }; if (l.isSmart) { toast = "Yazı ve şekillere boyamak için önce Katmanlar > Diğer > Pikselleştir deyin ya da yeni katman ekleyin."; return null }; if (!l.vis) { toast = "Katman gizli"; return null } }
         if (target == 1 && t.isRetouch) { toast = "Rötuş araçları maskede çalışmaz"; return null }
         val name = when (t) { Tool.ERASER -> "eraser"; Tool.S_BRUSH -> if (b.alt) "eraser" else "brush"; Tool.SPONGE -> if (b.alt) "desponge" else "sponge"; Tool.BRUSH -> if (eraserTip) "eraser" else "brush"; else -> t.name.lowercase(java.util.Locale.ROOT) }
         val c = if (t == Tool.S_BRUSH) "FFFFFF" else fg; if (t == Tool.BRUSH) useColor(fg)
@@ -172,8 +210,14 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     fun stopRec(name: String?) { val r = recording ?: return; recording = null; if (name != null && r.isNotEmpty()) { store.saveMacros(store.macros() + (name to r)); toast = "“$name” kaydedildi (${r.size} adım)" } else if (name != null) toast = "Kaydedilecek adım yok" }
     fun play(steps: List<String>) { panel = null; run(*steps.toTypedArray(), text = "Adımlar uygulanıyor") { toast = "${steps.size} adım uygulandı" } }
 
+    /** Kaydedilmiş adımları çok sayıda fotoğrafa uygular; sonuçlar galeriye JPG olarak yazılır. */
+    fun batch(name: String, steps: List<String>, l: List<Uri>) { panel = null; viewModelScope.launch { var ok = 0; l.forEachIndexed { i, u -> busy = "${i + 1}/${l.size} işleniyor"; val b = withContext(Dispatchers.IO) { Img.load(app, u, prefs.maxSide) } ?: return@forEachIndexed
+        val o = withContext(disp) { runCatching { val e = Eng(); try { e.x("mem mb=1"); e.stash(b); e.x("openimg"); steps.forEach { e.x(it) }; val z = e.size(); val r = Bitmap.createBitmap(z[0], z[1], Bitmap.Config.ARGB_8888); if (e.flat(r)) r else null } finally { e.close() } }.getOrNull() } ?: return@forEachIndexed
+        val n = (Img.name(app, u) ?: "foto_$i").substringBeforeLast('.') + "_" + name.filter { it.isLetterOrDigit() } + ".jpg"; if (withContext(Dispatchers.IO) { Img.toGallery(app, n, "image/jpeg") { s -> r2jpg(o, s) } } != null) ok++ }; busy = null; toast = "$ok fotoğraf galeride PicView albümüne kaydedildi" + if (ok < l.size) ", ${l.size - ok} tanesi işlenemedi" else "" } }
+    private fun r2jpg(b: Bitmap, s: java.io.OutputStream): Boolean { val w = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888); android.graphics.Canvas(w).apply { drawColor(-1); drawBitmap(b, 0f, 0f, null) }; return w.compress(Bitmap.CompressFormat.JPEG, 94, s) }
+
     // ---- belge ----
-    private fun begin(p: Project, load: () -> String) { tool = Tool.MOVE; panel = null; editMask = false; recording = null; brushes.clear(); busy = "Açılıyor"; viewModelScope.launch { val r = withContext(disp) { val o = load(); if (o.startsWith("ok")) { eng.x("mem keep=0"); refresh() }; o }; busy = null; if (!r.startsWith("ok")) { toast = r.removePrefix("err").ifBlank { "Dosya açılamadı" }; store.clean(); return@launch }; val z = r.removePrefix("ok").trim(); if (z.isNotEmpty()) toast = z; project = p; lastSaved = if (p.doc.exists()) doc.undo else -1; canvas?.fit(); redraw(); if (!p.doc.exists()) save() } }
+    private fun begin(p: Project, load: () -> String) { tool = Tool.MOVE; panel = null; editMask = false; recording = null; brushes.clear(); busy = "Açılıyor"; viewModelScope.launch { val r = withContext(disp) { val o = load(); if (o.startsWith("ok")) { eng.x("mem keep=0"); refresh() }; o }; busy = null; if (!r.startsWith("ok")) { toast = r.removePrefix("err").ifBlank { "Dosya açılamadı" }; store.clean(); return@launch }; val z = r.removePrefix("ok").trim(); if (z.isNotEmpty()) toast = z; project = p; changed = false; canvas?.fit(); redraw(); if (!p.doc.exists()) save() } }
     fun openProject(p: Project) = begin(p) { eng.x("load path=${enc(p.doc.path)}") }
     fun openPhoto(u: Uri) { val n = Img.name(app, u) ?: "Fotoğraf"; if (n.endsWith(".psd", true)) { openPsd(u, n); return }; viewModelScope.launch { busy = "Açılıyor"; val b = withContext(Dispatchers.IO) { Img.load(app, u, prefs.maxSide) }; if (b == null) { busy = null; val t = File(app.cacheDir, "in.psd"); if (withContext(Dispatchers.IO) { Img.copy(app, u, t) && t.inputStream().use { i -> val q = ByteArray(4); i.read(q) == 4 && String(q) == "8BPS" } }) openPsd(u, n) else toast = "Resim açılamadı"; return@launch }; begin(store.create(n.substringBeforeLast('.'))) { eng.stash(b); eng.x("openimg") } } }
     private fun openPsd(u: Uri, n: String) { viewModelScope.launch { busy = "PSD okunuyor"; val t = File(app.cacheDir, "in.psd"); val ok = withContext(Dispatchers.IO) { Img.copy(app, u, t) }; if (!ok) { busy = null; toast = "Dosya okunamadı"; return@launch }; begin(store.create(n.substringBeforeLast('.'))) { eng.x("psdload path=${enc(t.path)}").also { t.delete() } } } }
@@ -186,7 +230,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
                 val m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); android.graphics.Canvas(m).drawRoundRect(x, y, x1, y1, radius * min(cw, ch) / 2, radius * min(cw, ch) / 2, android.graphics.Paint(1).apply { color = -1 }); val k = max(cw / b.width, ch / b.height)
                 eng.stash(b); eng.x("place ns=1 scale=$k cx=${x + cw / 2} cy=${y + ch / 2} name=${enc("Hücre ${i + 1}")}"); eng.stash(m); eng.x("sel ns=1 type=stash"); eng.x("maskadd ns=1 mode=sel"); eng.x("set maskLink=0"); m.recycle() }; rn.hashCode(); eng.x("mem keep=0"); "ok" }
     }
-    fun save(then: () -> Unit = {}) { val p = project; if (p == null) { then(); return }; val n = doc.undo; viewModelScope.launch { val d = withContext(disp) { val s = eng.size(); val ok = eng.x("save path=${enc(p.doc.path)}") == "ok"; if (ok) { val k = 480f / max(s[0], s[1]); val b = Bitmap.createBitmap(max(1, (s[0] * k).toInt()), max(1, (s[1] * k).toInt()), Bitmap.Config.ARGB_8888); eng.thumb(b, 0, 2); runCatching { p.thumb.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }; val q = p.copy(w = s[0], h = s[1], time = System.currentTimeMillis()); store.meta(q); q } else null }; if (d == null) toast = "Taslak kaydedilemedi (depolama dolu olabilir)" else { if (project?.id == d.id) project = d; lastSaved = n }; then() } }
+    fun save(then: () -> Unit = {}) { val p = project; if (p == null) { then(); return }; changed = false; viewModelScope.launch { val d = withContext(disp) { val s = eng.size(); val ok = eng.x("save path=${enc(p.doc.path)}") == "ok"; if (ok) { val k = 480f / max(s[0], s[1]); val b = Bitmap.createBitmap(max(1, (s[0] * k).toInt()), max(1, (s[1] * k).toInt()), Bitmap.Config.ARGB_8888); eng.thumb(b, 0, 2); runCatching { p.thumb.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }; val q = p.copy(w = s[0], h = s[1], time = System.currentTimeMillis()); store.meta(q); q } else null }; if (d == null) changed = true; if (d == null) toast = "Taslak kaydedilemedi (depolama dolu olabilir)" else { if (project?.id == d.id) project = d }; then() } }
     fun close(then: () -> Unit) { if (tool == Tool.TRANSFORM) endTransform(true); if (tool == Tool.LIQUIFY) run("lqend ok=1"); holdCompare(false); tool = Tool.MOVE; panel = null; busy = "Kaydediliyor"; save { busy = null; project = null; doc = DocS(); thumbs.clear(); maskThumbs.clear(); then() } }
     fun export(fmt: String, quality: Int, scale: Float, share: Boolean, then: (Uri?, String) -> Unit) {
         val p = project ?: return; val name = p.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").ifBlank { "PicView" } + "_" + java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date()) + "." + fmt
