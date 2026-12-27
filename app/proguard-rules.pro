@@ -1,0 +1,3 @@
+-keep class com.mhmmtbg.picview.engine.Native { *; }
+-keepclasseswithmembernames class * { native <methods>; }
+-dontwarn com.google.errorprone.annotations.**

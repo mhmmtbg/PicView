@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(picview CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_library(picview SHARED commands.cpp io.cpp jni.cpp)
+target_compile_options(picview PRIVATE -O3 -ffast-math -fno-finite-math-only -fexceptions -Wno-format-truncation)
+target_link_libraries(picview jnigraphics z log)
+target_link_options(picview PRIVATE -Wl,-z,max-page-size=16384)
