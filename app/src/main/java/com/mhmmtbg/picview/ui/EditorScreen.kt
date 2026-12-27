@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
 @Composable
 fun EditorScreen(vm: EditorVm, exit: () -> Unit) {
     val cfg = LocalConfiguration.current; val wide = cfg.screenWidthDp >= 720; var menu by remember { mutableStateOf(false) }; val p = vm.panel
-    BackHandler { when { menu -> menu = false; vm.compare -> vm.setCompare(false); p is Panel.AdjEdit -> vm.endAdj(false); p is Panel.FilterEdit -> { vm.run("fcancel"); vm.show(Panel.Filters) }; p is Panel.Style -> { vm.show(Panel.Layers); vm.run("drop") }; p is Panel.ColorP -> vm.colorDone(p); p != null -> vm.show(null); vm.tool == Tool.TRANSFORM -> vm.endTransform(false); vm.tool == Tool.LIQUIFY -> { vm.run("lqend ok=0"); vm.lqOff() }; vm.tool != Tool.MOVE -> vm.pick(Tool.MOVE); else -> vm.close(exit) } }
+    BackHandler { when { menu -> menu = false; vm.compare -> vm.holdCompare(false); p is Panel.AdjEdit -> vm.endAdj(false); p is Panel.FilterEdit -> { vm.run("fcancel"); vm.show(Panel.Filters) }; p is Panel.Style -> { vm.show(Panel.Layers); vm.run("drop") }; p is Panel.ColorP -> vm.colorDone(p); p != null -> vm.show(null); vm.tool == Tool.TRANSFORM -> vm.endTransform(false); vm.tool == Tool.LIQUIFY -> { vm.run("lqend ok=0"); vm.lqOff() }; vm.tool != Tool.MOVE -> vm.pick(Tool.MOVE); else -> vm.close(exit) } }
     Column(Modifier.fillMaxSize().background(C.panel).systemBarsPadding().imePadding()) {
         TopBar(vm, menu, { menu = it }) { vm.close(exit) }
         Row(Modifier.weight(1f)) {
@@ -66,7 +66,7 @@ private fun TopBar(vm: EditorVm, menu: Boolean, set: (Boolean) -> Unit, back: ()
     val d = vm.doc; val b = vm.busy == null
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconBtn(Ico.Back, "Kaydet ve çık", enabled = b, onClick = back); Spacer(Modifier.weight(1f)); IconBtn(Ico.Undo, "Geri al", enabled = b && (d.undo > 0 || vm.tool == Tool.TRANSFORM)) { vm.undo() }; IconBtn(Ico.Redo, "Yinele", enabled = b && d.redo > 0) { vm.redo() }
-        Box(Modifier.size(44.dp).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); vm.setCompare(true); waitForUpOrCancellation(); vm.setCompare(false) } }, Alignment.Center) { Ic(Ico.Compare, "Özgünle karşılaştır (basılı tut)", if (vm.compare) C.accent else C.text) }
+        Box(Modifier.size(44.dp).pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); vm.holdCompare(true); waitForUpOrCancellation(); vm.holdCompare(false) } }, Alignment.Center) { Ic(Ico.Compare, "Özgünle karşılaştır (basılı tut)", if (vm.compare) C.accent else C.text) }
         IconBtn(Ico.Layers, "Katmanlar", vm.panel == Panel.Layers) { vm.show(if (vm.panel == Panel.Layers) null else Panel.Layers) }
         Box { IconBtn(Ico.More, "Menü") { set(true) }; androidx.compose.material3.DropdownMenu(menu, { set(false) }, containerColor = C.raised, shadowElevation = 0.dp, tonalElevation = 0.dp) { @Composable fun I(i: androidx.compose.ui.graphics.vector.ImageVector, n: String, c: () -> Unit) = androidx.compose.material3.DropdownMenuItem({ T(n, size = 15) }, { set(false); c() }, leadingIcon = { Ic(i, null) })
             I(Ico.File, "Taslağı kaydet") { vm.save { vm.toast = "Kaydedildi" } }; I(Ico.Resize, "Boyut") { vm.show(Panel.Size) }; I(Ico.Rot, "Tuvali sağa döndür") { vm.run("rotate deg=90") }; I(Ico.FlipH, "Tuvali yatay çevir") { vm.run("flip") }; I(Ico.Canvas, "Boş kenarları kırp") { vm.run("trimdoc") }; I(Ico.History, "Geçmiş") { vm.show(Panel.HistoryP) }; I(Ico.Rec, "Adım kaydı") { vm.show(Panel.Macros) }; I(Ico.Fit, "Ekrana sığdır") { vm.canvas?.fit() } } }

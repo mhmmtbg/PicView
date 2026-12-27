@@ -110,7 +110,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     fun activate(id: Int, mask: Boolean = false) { run("active id=$id") { setMaskEdit(mask) } }
     fun swapColors() { val t = fg; fg = bgc; bgc = t }
     fun useColor(h: String) { recent = (listOf(h) + recent.filter { it != h }).take(14); prefs.colors = recent.joinToString(",") }
-    fun setCompare(on: Boolean) { if (compare == on) return; compare = on; fast("cmp on=${if (on) 1 else 0}") }
+    fun holdCompare(on: Boolean) { if (compare == on) return; compare = on; fast("cmp on=${if (on) 1 else 0}") }
     fun undo() { if (tool == Tool.TRANSFORM) { endTransform(false); return }; if (tool == Tool.LIQUIFY) return; if (panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("undo") }
     fun redo() { if (tool == Tool.TRANSFORM || tool == Tool.LIQUIFY || panel is Panel.AdjEdit || panel is Panel.Style || panel is Panel.FilterEdit) return; run("redo") }
 
@@ -185,7 +185,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
                 eng.stash(b); eng.x("place ns=1 scale=$k cx=${x + cw / 2} cy=${y + ch / 2} name=${enc("Hücre ${i + 1}")}"); eng.stash(m); eng.x("sel ns=1 type=stash"); eng.x("maskadd ns=1 mode=sel"); eng.x("set maskLink=0"); m.recycle() }; rn.hashCode(); eng.x("mem keep=0"); "ok" }
     }
     fun save(then: () -> Unit = {}) { val p = project; if (p == null) { then(); return }; val n = doc.undo; viewModelScope.launch { val d = withContext(disp) { val s = eng.size(); val ok = eng.x("save path=${enc(p.doc.path)}") == "ok"; if (ok) { val k = 480f / max(s[0], s[1]); val b = Bitmap.createBitmap(max(1, (s[0] * k).toInt()), max(1, (s[1] * k).toInt()), Bitmap.Config.ARGB_8888); eng.thumb(b, 0, 2); runCatching { p.thumb.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }; val q = p.copy(w = s[0], h = s[1], time = System.currentTimeMillis()); store.meta(q); q } else null }; if (d == null) toast = "Taslak kaydedilemedi (depolama dolu olabilir)" else { if (project?.id == d.id) project = d; lastSaved = n }; then() } }
-    fun close(then: () -> Unit) { if (tool == Tool.TRANSFORM) endTransform(true); if (tool == Tool.LIQUIFY) run("lqend ok=1"); setCompare(false); tool = Tool.MOVE; panel = null; busy = "Kaydediliyor"; save { busy = null; project = null; doc = DocS(); thumbs.clear(); maskThumbs.clear(); then() } }
+    fun close(then: () -> Unit) { if (tool == Tool.TRANSFORM) endTransform(true); if (tool == Tool.LIQUIFY) run("lqend ok=1"); holdCompare(false); tool = Tool.MOVE; panel = null; busy = "Kaydediliyor"; save { busy = null; project = null; doc = DocS(); thumbs.clear(); maskThumbs.clear(); then() } }
     fun export(fmt: String, quality: Int, scale: Float, share: Boolean, then: (Uri?, String) -> Unit) {
         val p = project ?: return; val name = p.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").ifBlank { "PicView" } + "_" + java.text.SimpleDateFormat("MMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date()) + "." + fmt
         busy = "Dışa aktarılıyor"; viewModelScope.launch {
