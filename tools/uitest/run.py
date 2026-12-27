@@ -23,7 +23,7 @@ def find(t, exact=True):
 def tap(t, w=1.2, scroll=None, exact=True):
     p = find(t, exact)
     if not p and scroll:
-        for d in (1, 1, 1, -1, -1, -1, -1, -1):
+        for d in (1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1):
             sh(f'input swipe {800 if d > 0 else 250} {scroll} {250 if d > 0 else 800} {scroll} 250'); time.sleep(.5); p = find(t, exact)
             if p: break
     if not p: fails.append('bulunamadı: ' + t); print('MISSING', t); shot('YOK_' + re.sub(r'\W+', '_', t)[:20]); return False
@@ -73,11 +73,12 @@ rail('Akıllı', 1.5); shot('akilli'); tap('Konuyu seç', 14); shot('konu'); ali
 tap('Dışa aktar', 1.5); shot('disa_aktar'); tap('Kaydet', 7); shot('disa_aktar_bitti'); alive('dışa aktar'); tap('PSD (katmanlı)', 1); tap('Kaydet', 7); shot('psd_bitti'); alive('psd'); tap('Vazgeç')
 tap('Menü', 1.5); shot('menu'); tap('Geçmiş', 1.5); shot('gecmis'); tap('Uygula')
 print(sh('ls -la /sdcard/Pictures/PicView /sdcard/Download/PicView'))
-sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4); tap('Katmanlar', 2); shot('yatay'); alive('yatay'); sh('settings put system user_rotation 0'); time.sleep(3)
-if find('Uygula'): tap('Uygula')
 tap('Kaydet ve çık', 6); shot('ana_dolu'); alive('çıkış')
 p = find('foto'); 
 if p: sh(f'input tap {p[0]} {p[1] - 150}'); time.sleep(6); shot('yeniden_acildi'); alive('taslak aç'); tap('Kaydet ve çık', 5)
 tap('Boş tuval', 1.5); shot('bos_tuval'); tap('Oluştur', 4); shot('tuval'); tap('Kaydet ve çık', 4); tap('Ayarlar', 1.5); shot('ayarlar'); tap('Açık tema', 1); tap('Geri', 1); shot('acik_ana'); openf('kahve.jpg'); shot('acik_editor')
 log = sh('logcat -d -v brief', 60); err = [l for l in log.splitlines() if 'AndroidRuntime' in l or 'libpicview' in l or 'F DEBUG' in l or 'F/DEBUG' in l or 'F/libc' in l][:120]
 open(f'{out}/sonuc.txt', 'w').write('SORUNLAR:\n' + '\n'.join(fails) + '\n\nGÜNLÜK:\n' + '\n'.join(err)); print('\n'.join(fails))
+sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(4); tap('Katmanlar', 2); shot('yatay'); alive('yatay'); sh('settings put system user_rotation 0'); time.sleep(3)
+if find('Uygula'): tap('Uygula')
+log = sh('logcat -d -v brief', 60); open(f'{out}/yatay.txt', 'w').write('\n'.join(fails) + '\n' + '\n'.join(l for l in log.splitlines() if 'AndroidRuntime' in l or 'DEBUG' in l or 'lowmemory' in l.lower())[:9000])

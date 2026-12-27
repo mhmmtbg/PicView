@@ -44,7 +44,7 @@ class CanvasView(c: Context, private val vm: EditorVm) : View(c) {
     fun renderOn(e: Eng) {
         val b: Buf; val i: Int; val v = FloatArray(9)
         synchronized(lock) { if (bufs.isEmpty() || docW == 0) return; i = (0..2).first { it != front && it != prev }; b = bufs[i]; b.m.set(m) }
-        b.m.getValues(v); val ov = if (vm.editMask) 2 else if (vm.tool == Tool.S_BRUSH || vm.tool == Tool.S_QUICK) 1 else if (vm.compare || down && vm.tool.stroke && !vm.tool.isSel) 3 else 0
+        b.m.getValues(v); val ov = if (vm.editMask) 2 else if (vm.panel is Panel.AdjEdit || vm.panel is Panel.FilterEdit || vm.panel is Panel.Style) 3 else if ((vm.tool == Tool.S_BRUSH || vm.tool == Tool.S_QUICK) && (vm.panel == null || vm.panel == Panel.SelMod)) 1 else if (vm.compare || down && vm.tool.stroke && !vm.tool.isSel) 3 else 0
         if (!e.view(b.b, floatArrayOf(v[0], v[3], v[1], v[4], v[2], v[5]), C.work.toArgb() and 0xFFFFFF, phase, ov)) return
         synchronized(lock) { if (i < bufs.size && bufs[i] === b) { prev = front; front = i } }; postInvalidate()
     }

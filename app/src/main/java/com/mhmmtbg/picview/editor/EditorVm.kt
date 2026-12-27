@@ -46,6 +46,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     var selOp by mutableStateOf("new"); var selFeather by mutableFloatStateOf(0f); var tol by mutableFloatStateOf(32f); var contiguous by mutableStateOf(true); var sampleAll by mutableStateOf(true)
     var gradType by mutableIntStateOf(0); var gradStops by mutableStateOf(""); var gradTrans by mutableStateOf(false); var gradRev by mutableStateOf(false); var fillOp by mutableFloatStateOf(100f)
     var lqMode by mutableStateOf("push"); var lqSize by mutableFloatStateOf(300f); var lqStr by mutableFloatStateOf(60f)
+    var filterCat by mutableIntStateOf(1)
     var fvals by mutableStateOf(emptyMap<String, String>())
     var autoSelect by mutableStateOf(true)
     var cropAspect by mutableStateOf<Float?>(null); var cropAngle by mutableFloatStateOf(0f)
@@ -61,7 +62,7 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     // ---- motor kuyruğu ----
     private val live = ConcurrentHashMap<String, String>(); private val drawing = AtomicBoolean(false)
     private fun refresh() { val d = DocS.parse(eng.x("state")); val open = panel == Panel.Layers; if (open) loadThumbs(d); viewModelScope.launch { apply(d) } }
-    private fun apply(d: DocS) { doc = d; if (editMask && d.cur?.mask != true) editMask = false; canvas?.docChanged(d) }
+    private fun apply(d: DocS) { doc = d; if (editMask && d.cur?.mask != true) setMaskEdit(false); canvas?.docChanged(d) }
     fun redraw() { if (drawing.compareAndSet(false, true)) pool.execute { drawing.set(false); canvas?.renderOn(eng) } }
     /** Komutları sırayla çalıştırır; sonunda durum ve görüntü yenilenir. */
     fun run(vararg c: String, text: String? = null, then: ((String) -> Unit)? = null) {
@@ -106,7 +107,8 @@ class EditorVm(a: Application) : AndroidViewModel(a) {
     }
     private fun src(id: Int, b: Bitmap, meta: String, rs: Float, snap: String?) { viewModelScope.launch { withContext(disp) { eng.stash(b); eng.x("setsrc id=$id rs=$rs meta=${enc(meta)}" + (if (snap != null) " snap=${enc(snap)}" else "")); refresh() }; redraw() } }
 
-    fun setMaskEdit(on: Boolean) { editMask = on; if (on && (!tool.stroke && tool != Tool.GRADIENT && tool != Tool.BUCKET)) { panel = null; tool = Tool.BRUSH; fg = "000000"; bgc = "FFFFFF" }; redraw() }
+    private var keepColors: Pair<String, String>? = null
+    fun setMaskEdit(on: Boolean) { if (!on) keepColors?.let { fg = it.first; bgc = it.second; keepColors = null } else if (!editMask && keepColors == null) keepColors = fg to bgc; editMask = on; if (on && (!tool.stroke && tool != Tool.GRADIENT && tool != Tool.BUCKET)) { panel = null; tool = Tool.BRUSH; fg = "000000"; bgc = "FFFFFF" }; redraw() }
     fun activate(id: Int, mask: Boolean = false) { run("active id=$id") { setMaskEdit(mask) } }
     fun swapColors() { val t = fg; fg = bgc; bgc = t }
     fun useColor(h: String) { recent = (listOf(h) + recent.filter { it != h }).take(14); prefs.colors = recent.joinToString(",") }
