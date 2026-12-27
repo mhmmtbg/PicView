@@ -27,7 +27,7 @@
 | Eğme (warp) ızgarası, kukla eğme | – | ✓ | – | Görev |
 | Fırça: basınç, yumuşatma, simetri, özel uç | ✓ | ✓ | ✓ | Var |
 | Yazı: yazı tipi ekleme, aralık, kavis, stil | ✓ | ✓ | ✓ | Var |
-| Filtre ve efektler | ✓ | ~100 | ~100 | 58 |
+| Filtre ve efektler | ✓ | ~100 | ~100 | 56 |
 | Dağıtma, hareket izi, piksel esnetme | ✓ | elle | ✓ | Var |
 | Kolaj (2-9 fotoğraf) | 2-10 | – | ✓ | Var |
 | Çıkartma: kendi kesimlerin, emoji, şekil | ✓ | – | ✓ | Var; çevrimiçi kitaplık görev |

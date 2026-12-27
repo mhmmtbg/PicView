@@ -6,7 +6,7 @@ Telefonda çalışan, katmanlı fotoğraf düzenleyici (Android 9+). İnternet i
 
 - Katman, grup, maske, kırpma maskesi, 28 karışım modu, 8 katman stili
 - 19 tür ayar katmanı (eğriler, düzeyler, HSL, seçici renk, LUT…)
-- 58 filtre ve efekt, 22 hazır görünüm
+- 56 filtre ve efekt, 22 hazır görünüm
 - 7 seçim aracı, konu ayırma, kenar iyileştirme
 - Fırça, klon, iyileştirme, nesne silme, sıvılaştırma
 - Yazı, şekil, çıkartma, kolaj, adım kaydı
